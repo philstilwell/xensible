@@ -3557,7 +3557,7 @@ const calendlyEmbedHref = (() => {
     embedUrl.searchParams.set('background_color', 'f7f9f6')
     embedUrl.searchParams.set('text_color', '172b31')
     embedUrl.searchParams.set('primary_color', '1c4c54')
-    embedUrl.searchParams.set('embed_domain', window.location.host)
+    embedUrl.searchParams.set('embed_domain', typeof window === 'undefined' ? 'xensible.com' : window.location.host)
     embedUrl.searchParams.set('embed_type', 'Inline')
     return embedUrl.toString()
   } catch {
@@ -4056,11 +4056,10 @@ const basePathWithoutSlash =
   basePath === '/' ? '' : basePath.replace(/\/$/, '')
 
 const stripBasePath = (path: string) => {
-  if (!basePathWithoutSlash || !path.startsWith(basePathWithoutSlash)) {
-    return path || '/'
-  }
-
-  return path.slice(basePathWithoutSlash.length) || '/'
+  const route = basePathWithoutSlash && (path === basePathWithoutSlash || path.startsWith(`${basePathWithoutSlash}/`))
+    ? path.slice(basePathWithoutSlash.length)
+    : path
+  return route.replace(/\/index\.html$/, '/').replace(/\.html$/, '').replace(/\/$/, '') || '/'
 }
 
 const siteHref = (path: string) => {
@@ -4079,25 +4078,7 @@ const siteHref = (path: string) => {
   return path
 }
 
-const getInitialPath = () => {
-  const redirectedPath = window.sessionStorage.getItem('xensible-redirect')
-
-  if (redirectedPath) {
-    window.sessionStorage.removeItem('xensible-redirect')
-    const redirectedUrl = new URL(redirectedPath, window.location.origin)
-    const routePath = stripBasePath(redirectedUrl.pathname)
-
-    window.history.replaceState(
-      null,
-      '',
-      `${siteHref(routePath)}${redirectedUrl.search}${redirectedUrl.hash}`,
-    )
-
-    return routePath
-  }
-
-  return stripBasePath(window.location.pathname)
-}
+const getInitialPath = () => stripBasePath(window.location.pathname)
 
 const scrollToCurrentHash = () => {
   const hashId = window.location.hash.slice(1)
@@ -4110,8 +4091,9 @@ const scrollToCurrentHash = () => {
   target?.scrollIntoView({ block: 'start' })
 }
 
-function App() {
-  const [currentPath, setCurrentPath] = useState(getInitialPath)
+// Shared by the browser and the build-time renderer.
+// eslint-disable-next-line react-refresh/only-export-components
+export function getPageForPath(currentPath: string) {
   const activeOffer = offerFormats.find(
     (offer) => currentPath === `/offers/${offer.slug}`,
   )
@@ -4142,48 +4124,35 @@ function App() {
     !isResourcesPage &&
     !isInstructorPage &&
     !isThanksPage
-  const pageMetadata = useMemo(
-    () =>
-      getPageMetadata({
-        activeCurriculum,
-        activeOffer,
-        currentPath,
-        isCurriculumHub,
-        isExpertCurriculumLibrary,
-        isFreeCurriculum,
-        isAiUsesToolsPage,
-        isClearPromptingPage,
-        isInstructorPage,
-        isPracticeProjectsPage,
-        isResourcesPage,
-        isThanksPage,
-      }),
-    [
-      activeCurriculum,
-      activeOffer,
-      currentPath,
-      isCurriculumHub,
-      isExpertCurriculumLibrary,
-      isFreeCurriculum,
-      isAiUsesToolsPage,
-      isClearPromptingPage,
-      isInstructorPage,
-      isPracticeProjectsPage,
-      isResourcesPage,
-      isThanksPage,
-    ],
-  )
-  const structuredData = useMemo(
-    () =>
-      getStructuredData(pageMetadata, {
-        activeOffer,
-        isCurriculumHub,
-        isFreeCurriculum,
-        isPracticeProjectsPage,
-        isResourcesPage,
-      }),
-    [activeOffer, isCurriculumHub, isFreeCurriculum, isPracticeProjectsPage, isResourcesPage, pageMetadata],
-  )
+  const route = {
+    activeOffer, activeCurriculum, currentPath, isCurriculumHub,
+    isFreeCurriculum, isExpertCurriculumLibrary, isAiUsesToolsPage,
+    isPracticeProjectsPage, isClearPromptingPage, isResourcesPage,
+    isInstructorPage, isThanksPage, isUnknownRoute,
+  }
+  const pageMetadata = getPageMetadata(route)
+  return { ...route, pageMetadata, structuredData: getStructuredData(pageMetadata, route) }
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const staticPagePaths = [
+  '/', ...offerFormats.map((offer) => `/offers/${offer.slug}`),
+  '/curricula', '/curricula/free', '/curricula/expert',
+  ...curriculumPackages.flatMap((curriculum) => [
+    `/curricula/expert/${curriculum.slug}`, `/curricula/${curriculum.slug}`,
+  ]),
+  '/ai-uses-tools', '/practice-projects', '/clear-prompting', '/resources',
+  '/instructor', '/thanks',
+]
+
+function App({ initialPath }: { initialPath?: string }) {
+  const [currentPath, setCurrentPath] = useState(() => initialPath ?? getInitialPath())
+  const {
+    activeOffer, activeCurriculum, isCurriculumHub, isFreeCurriculum,
+    isExpertCurriculumLibrary, isAiUsesToolsPage, isPracticeProjectsPage,
+    isClearPromptingPage, isResourcesPage, isInstructorPage, isThanksPage,
+    isUnknownRoute, pageMetadata, structuredData,
+  } = useMemo(() => getPageForPath(currentPath), [currentPath])
 
   useEffect(() => {
     const handlePopState = () => setCurrentPath(stripBasePath(window.location.pathname))
@@ -6005,9 +5974,12 @@ function PracticeProjectsPage({
 function CurriculumGate({ children }: { children: ReactNode }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const [isUnlocked, setIsUnlocked] = useState(
-    () => window.sessionStorage.getItem('xensible-curriculum-access') === 'true',
-  )
+  const [isUnlocked, setIsUnlocked] = useState(false)
+  useEffect(() => {
+    // Restore access only after the initial static markup has hydrated.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsUnlocked(window.sessionStorage.getItem('xensible-curriculum-access') === 'true')
+  }, [])
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -6068,9 +6040,11 @@ function InstructorPage({
 }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const [isUnlocked, setIsUnlocked] = useState(
-    () => window.sessionStorage.getItem('xensible-instructor-access') === 'true',
-  )
+  const [isUnlocked, setIsUnlocked] = useState(false)
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsUnlocked(window.sessionStorage.getItem('xensible-instructor-access') === 'true')
+  }, [])
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
