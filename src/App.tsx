@@ -3432,6 +3432,15 @@ const reasons = [
 
 const aiBuiltSites = [
   {
+    name: 'Paperclipalypse',
+    url: 'https://paperclipalypse.com/',
+    domain: 'paperclipalypse.com',
+    image: '/showcase/paperclipalypse.webp',
+    alt: 'Screenshot of the Paperclipalypse landing page.',
+    description:
+      'An AI comedy tournament where five models write and judge jokes, with published critiques, rankings, and illustrated winners.',
+  },
+  {
     name: 'AIEVOQ',
     url: 'https://aievoq.com/',
     domain: 'aievoq.com',
